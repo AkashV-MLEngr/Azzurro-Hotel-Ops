@@ -1,0 +1,18 @@
+# Virtual environment
+task_env/
+
+# Environment secrets
+.env
+
+# Runtime persisted state
+state/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# macOS metadata
+._*
+.DS_Store

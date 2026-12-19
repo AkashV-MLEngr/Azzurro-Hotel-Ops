@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hotel Operations Console</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">H</div>
+      <div>
+        <h1>Azzurro Hotel Ops</h1>
+        <div class="subtitle" id="connSubtitle">Connecting…</div>
+      </div>
+    </div>
+
+    <div class="clock-block">
+      <div class="clock-row">
+        <span class="clock-label">HOTEL TIME</span>
+        <span class="clock-value" id="hotelTime">--:--</span>
+        <span class="status-pill" id="dayStatusPill">IDLE</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="dayProgress"></div>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <div class="api-badge" id="apiStatsBadge">API 0 req · 0/s</div>
+      <button class="btn btn-toggle on" id="btnEngine" onclick="toggleControl('engine_running')">Engine: ON</button>
+      <button class="btn btn-toggle on" id="btnAutoPilot" onclick="toggleControl('auto_pilot')">Auto-Pilot: ON</button>
+      <button class="btn btn-ghost" onclick="forceSync()">Sync</button>
+      <button class="btn btn-danger-ghost" onclick="resetState()">Reset</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Urgent Notice Banner -->
+    <section id="noticeSection" class="notice-section hidden"></section>
+
+    <!-- KPI Row -->
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Occupied</div>
+        <div class="kpi-value" id="kpiOccupied">0<span class="kpi-sub">/20</span></div>
+      </div>
+      <div class="kpi-card ok">
+        <div class="kpi-label">Clean &amp; Free</div>
+        <div class="kpi-value" id="kpiCleanFree">20</div>
+      </div>
+      <div class="kpi-card warn">
+        <div class="kpi-label">Dirty Rooms</div>
+        <div class="kpi-value" id="kpiDirty">0</div>
+      </div>
+      <div class="kpi-card info">
+        <div class="kpi-label">Cleaners Busy</div>
+        <div class="kpi-value" id="kpiCleaners">0<span class="kpi-sub">/2</span></div>
+      </div>
+      <div class="kpi-card info">
+        <div class="kpi-label">Repair Staff</div>
+        <div class="kpi-value" id="kpiRepair">0<span class="kpi-sub">/1</span></div>
+        <div class="kpi-meta" id="kpiRepairQueue">Queue: 0</div>
+      </div>
+      <div class="kpi-card" id="kpiWaitingCard">
+        <div class="kpi-label">Waiting Guests</div>
+        <div class="kpi-value" id="kpiWaiting">0</div>
+      </div>
+      <div class="kpi-card" id="kpiMessagesCard">
+        <div class="kpi-label">Unreplied Msgs</div>
+        <div class="kpi-value" id="kpiMessages">0</div>
+      </div>
+      <div class="kpi-card" id="kpiBlockedCard">
+        <div class="kpi-label">Blocked Rooms</div>
+        <div class="kpi-value" id="kpiBlocked">0</div>
+      </div>
+    </section>
+
+    <!-- Building Floor Grid + Quick Controls -->
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Room Map (4 Floors × 5 Rooms)</h2>
+          <p class="panel-desc">Click any room to inspect, clean, repair, block, or reassign. Floor 1 supports step-free access.</p>
+        </div>
+        <div class="legend">
+          <span class="leg clean">Clean Free</span>
+          <span class="leg occupied">Occupied</span>
+          <span class="leg dirty">Dirty</span>
+          <span class="leg cleaning">Cleaning</span>
+          <span class="leg repairing">Repairing</span>
+          <span class="leg blocked">Blocked</span>
+        </div>
+      </div>
+      <div class="building-grid" id="roomGrid"></div>
+    </section>
+
+    <!-- Tabs -->
+    <section class="panel">
+      <div class="tabs">
+        <button class="tab active" data-tab="bookings" onclick="switchTab('bookings')">Bookings <span class="tab-count" id="cntBookings">0</span></button>
+        <button class="tab" data-tab="messages" onclick="switchTab('messages')">Messages <span class="tab-count" id="cntMessages">0</span></button>
+        <button class="tab" data-tab="staff" onclick="switchTab('staff')">Staff &amp; Rules</button>
+        <button class="tab" data-tab="logs" onclick="switchTab('logs')">Activity &amp; Events</button>
+        <button class="tab" data-tab="raw" onclick="switchTab('raw')">Manual API</button>
+      </div>
+
+      <div class="tab-body active" id="tab-bookings">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Booking</th>
+                <th>Guest</th>
+                <th>Type / Kids</th>
+                <th>Arrival / Checkout</th>
+                <th>Status</th>
+                <th>Room</th>
+                <th>Comment &amp; Parsed Constraints</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="bookingsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="tab-body" id="tab-messages">
+        <div id="messagesList" class="messages-list"></div>
+      </div>
+
+      <div class="tab-body" id="tab-staff">
+        <div class="staff-grid">
+          <div class="subpanel">
+            <h3>Automation Subsystems</h3>
+            <div class="toggle-list">
+              <label class="toggle-row"><span>Auto Assign Rooms</span><input type="checkbox" id="chkAutoAssign" onchange="setControl('auto_assign', this.checked)" /></label>
+              <label class="toggle-row"><span>Auto Dispatch Cleaners</span><input type="checkbox" id="chkAutoClean" onchange="setControl('auto_clean', this.checked)" /></label>
+              <label class="toggle-row"><span>Auto Dispatch Repair</span><input type="checkbox" id="chkAutoRepair" onchange="setControl('auto_repair', this.checked)" /></label>
+              <label class="toggle-row"><span>Auto Reply Messages</span><input type="checkbox" id="chkAutoReply" onchange="setControl('auto_reply', this.checked)" /></label>
+              <label class="toggle-row"><span>Pause Repairs (Override)</span><input type="checkbox" id="chkRepairPaused" onchange="setControl('repair_paused', this.checked)" /></label>
+              <div class="toggle-row">
+                <span>Max Active Cleaners</span>
+                <select id="selMaxCleaners" onchange="setControl('max_cleaners', Number(this.value))">
+                  <option value="0">0 (paused)</option>
+                  <option value="1">1</option>
+                  <option value="2">2 (default)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="subpanel">
+            <h3>Active Cleaners &amp; Repair Queue</h3>
+            <div id="staffQueues"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-body" id="tab-logs">
+        <div class="logs-split">
+          <div>
+            <h3>Decision &amp; Action Log</h3>
+            <div class="log-box" id="activityLog"></div>
+          </div>
+          <div>
+            <h3>Recent API Events</h3>
+            <div class="log-box" id="eventsLog"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-body" id="tab-raw">
+        <div class="raw-grid">
+          <div class="subpanel">
+            <h3>Direct Manual Action</h3>
+            <div class="form-row">
+              <label>Assign Booking</label>
+              <input id="manAssignBooking" placeholder="booking_id" />
+              <input id="manAssignRoom" placeholder="room (e.g. 203)" />
+              <button class="btn btn-primary" onclick="manualAssign()">POST /assign</button>
+            </div>
+            <div class="form-row">
+              <label>Clean / Repair Room</label>
+              <input id="manRoomNum" placeholder="room (e.g. 104)" />
+              <button class="btn btn-ghost" onclick="manualClean()">POST /clean</button>
+              <button class="btn btn-ghost" onclick="manualRepair()">POST /repair</button>
+            </div>
+            <hr class="sep" />
+            <h3>Manual Reply</h3>
+            <div class="form-stack">
+              <input id="manReplyMsgId" placeholder="message_id" />
+              <textarea id="manReplyText" rows="3" placeholder="Reply text (never promise a refund!)"></textarea>
+              <div class="topics-picker" id="topicsPicker">
+                {% for t in valid_topics %}
+                <label class="chip-check"><input type="checkbox" value="{{ t }}" /> {{ t }}</label>
+                {% endfor %}
+              </div>
+              <div class="form-row">
+                <label class="chip-check"><input type="checkbox" id="manReplyEscalate" /> escalate=true</label>
+                <button class="btn btn-primary" onclick="manualReply()">POST /reply</button>
+              </div>
+            </div>
+          </div>
+          <div class="subpanel">
+            <h3>Raw API Escape Hatch</h3>
+            <div class="form-row">
+              <select id="rawMethod">
+                <option value="GET">GET</option>
+                <option value="POST">POST</option>
+              </select>
+              <input id="rawPath" value="/status" placeholder="/path" />
+              <button class="btn btn-primary" onclick="sendRawApi()">Send</button>
+            </div>
+            <textarea id="rawBody" rows="5" placeholder='{"booking_id": "...", "room": 203}'></textarea>
+            <pre class="raw-output" id="rawOutput">Ready.</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Room Action Modal -->
+  <div id="roomModal" class="modal hidden" onclick="closeRoomModal(event)">
+    <div class="modal-card" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="modalTitle">Room</h3>
+        <button class="btn btn-ghost" onclick="closeRoomModal()">✕</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
